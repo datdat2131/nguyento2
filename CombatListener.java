@@ -70,6 +70,109 @@ public class CombatListener implements Listener {
         return null;
     }
 
+    /**
+     * Kích hoạt nội tại (theo xác suất) của MỘT nguyên tố lên 'victim'. 'e' = sự kiện đòn đánh; null khi do khối nguyên tố
+     * trên vòng tự tấn công (khi đó 'baseDamage' là sát thương của khối, để tính phần cộng thêm của Bóng Tối).
+     */
+    private void applyPassive(Player attacker, LivingEntity victim, Element el, EntityDamageByEntityEvent e, double baseDamage) {
+        switch (el) {
+            case LUA:
+                if (roll(settings.chance(el, "ignite-chance"))) {
+                    int ticks = (int) (settings.n(el, "ignite-seconds") * 20);
+                    victim.setFireTicks(Math.max(victim.getFireTicks(), ticks));
+                }
+                break;
+            case BANG:
+                if (roll(settings.chance(el, "slow-chance"))) {
+                    Fx.addEffect(victim, (int) (settings.n(el, "slow-seconds") * 20),
+                            (int) settings.n(el, "slow-amplifier"), true, "SLOW", "SLOWNESS");
+                    victim.getWorld().spawnParticle(Particle.SNOWFLAKE, victim.getLocation().add(0, 1, 0),
+                            12, 0.3, 0.5, 0.3, 0.02);
+                }
+                break;
+            case NUOC:
+                if (roll(settings.chance(el, "heal-on-hit-chance"))) {
+                    heal(attacker, settings.n(el, "heal-on-hit-amount"));
+                    attacker.getWorld().spawnParticle(Particle.HEART, attacker.getLocation().add(0, 2, 0),
+                            3, 0.3, 0.2, 0.3, 0);
+                }
+                break;
+            case SET:
+                if (roll(settings.chance(el, "lightning-chance"))) lightning(attacker, victim);
+                break;
+            case BONG_TOI:
+                if (roll(settings.chance(el, "dark-chance"))) {
+                    double bonus = settings.n(el, "dark-bonus-percent") / 100.0;
+                if (e != null) {
+                    e.setDamage(e.getDamage() * (1 + bonus));
+                } else {
+                    deferredHit(attacker, victim, baseDamage * bonus); // khối nguyên tố tự tấn công
+                }
+                    Location l = victim.getLocation().add(0, 1, 0);
+                    victim.getWorld().spawnParticle(Particle.SQUID_INK, l, 15, 0.3, 0.5, 0.3, 0.05);
+                    victim.getWorld().spawnParticle(Particle.PORTAL, l, 25, 0.3, 0.5, 0.3, 0.4);
+                    victim.getWorld().playSound(l, Sound.ENTITY_PHANTOM_BITE, 0.8f, 0.7f);
+                }
+                break;
+            case FIRE_WATER:
+                if (roll(settings.procChance(el, "steam-chance"))) steamBurst(attacker, victim);
+                break;
+            case BAO_CAT:
+                if (roll(settings.procChance(el, "sand-chance"))) sandstorm(attacker, victim);
+                break;
+            case HAN_LOI:
+                if (roll(settings.procChance(el, "bolt-chance"))) iceBolt(attacker, victim);
+                break;
+            case LOI_VIEM:
+                if (roll(settings.procChance(el, "strike-chance"))) thunderFlame(attacker, victim);
+                break;
+            case THANH_LONG:
+            case HAC_LONG:
+                if (roll(settings.procChance(el, "soul-chance"))) dragonSoul(attacker, victim, el);
+                break;
+            case BANG_THUY:
+                if (roll(settings.procChance(el, "freeze-chance"))) freezeHit(attacker, victim);
+                break;
+            case DUNG_NHAM:
+                if (roll(settings.procChance(el, "magma-chance"))) {
+                    burst(attacker, victim, settings.n(el, "magma-radius"), settings.n(el, "magma-damage"),
+                            settings.n(el, "magma-ignite-seconds"), Particle.LAVA,
+                            Sound.ENTITY_BLAZE_SHOOT, 0.8f, 0.6f);
+                }
+                break;
+            case VIEM_LONG:
+                if (roll(settings.procChance(el, "inferno-chance"))) {
+                    burst(attacker, victim, settings.n(el, "inferno-radius"), settings.n(el, "inferno-damage"),
+                            settings.n(el, "inferno-ignite-seconds"), Particle.DRAGON_BREATH,
+                            Sound.ENTITY_ENDER_DRAGON_GROWL, 0.6f, 1.4f);
+                }
+                break;
+            case BAO_TO:
+                if (roll(settings.procChance(el, "storm-chance"))) storm(attacker, victim);
+                break;
+            case BAO_TUYET:
+                if (roll(settings.procChance(el, "blizzard-chance"))) blizzard(attacker, victim);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Khối nguyên tố tự tấn công: kèm nội tại của chính nguyên tố đó (cùng xác suất như khi người chơi tự đánh). */
+    public void orbPassive(Player attacker, LivingEntity victim, Element el, double baseDamage) {
+        applyPassive(attacker, victim, el, null, baseDamage);
+    }
+
+    /**
+     * Gây sát thương bằng plugin. Nếu mục tiêu đang bị đánh dấu 'orb_noknock' (do khối nguyên tố tự tấn công)
+     * thì giữ nguyên vận tốc cũ để mục tiêu KHÔNG bị đánh văng, chỉ mất máu.
+     */
+    private void hit(LivingEntity le, Player src, double dmg) {
+        Vector keep = marks.has(le, "orb_noknock") ? le.getVelocity().clone() : null;
+        le.damage(dmg, src);
+        if (keep != null) le.setVelocity(keep);
+    }
+
     private void heal(LivingEntity le, double amount) {
         if (amount <= 0) return;
         le.setHealth(Math.min(manager.maxHealth(le), le.getHealth() + amount));
@@ -118,7 +221,7 @@ public class CombatListener implements Listener {
             if (!target.isValid() || target.isDead() || !skills.validTarget(attacker, target)) return;
             skills.runBusy(() -> {
                 target.setNoDamageTicks(0);
-                target.damage(dmg * outgoing(attacker) * settings.pvp(target) * manager.counterMultiplier(attacker, target), attacker);
+                hit(target, attacker, dmg * outgoing(attacker) * settings.pvp(target) * manager.counterMultiplier(attacker, target));
             });
         });
     }
@@ -166,84 +269,7 @@ public class CombatListener implements Listener {
         if (eq.contains(Element.HAC_LONG) && marks.has(victim, Marks.DARK)) devour(attacker, victim, e);
 
         // 2) Nội tại kích hoạt theo xác suất
-        for (Element el : eq) {
-            switch (el) {
-                case LUA:
-                    if (roll(settings.chance(el, "ignite-chance"))) {
-                        int ticks = (int) (settings.n(el, "ignite-seconds") * 20);
-                        victim.setFireTicks(Math.max(victim.getFireTicks(), ticks));
-                    }
-                    break;
-                case BANG:
-                    if (roll(settings.chance(el, "slow-chance"))) {
-                        Fx.addEffect(victim, (int) (settings.n(el, "slow-seconds") * 20),
-                                (int) settings.n(el, "slow-amplifier"), true, "SLOW", "SLOWNESS");
-                        victim.getWorld().spawnParticle(Particle.SNOWFLAKE, victim.getLocation().add(0, 1, 0),
-                                12, 0.3, 0.5, 0.3, 0.02);
-                    }
-                    break;
-                case NUOC:
-                    if (roll(settings.chance(el, "heal-on-hit-chance"))) {
-                        heal(attacker, settings.n(el, "heal-on-hit-amount"));
-                        attacker.getWorld().spawnParticle(Particle.HEART, attacker.getLocation().add(0, 2, 0),
-                                3, 0.3, 0.2, 0.3, 0);
-                    }
-                    break;
-                case SET:
-                    if (roll(settings.chance(el, "lightning-chance"))) lightning(attacker, victim);
-                    break;
-                case BONG_TOI:
-                    if (roll(settings.chance(el, "dark-chance"))) {
-                        e.setDamage(e.getDamage() * (1 + settings.n(el, "dark-bonus-percent") / 100.0));
-                        Location l = victim.getLocation().add(0, 1, 0);
-                        victim.getWorld().spawnParticle(Particle.SQUID_INK, l, 15, 0.3, 0.5, 0.3, 0.05);
-                        victim.getWorld().spawnParticle(Particle.PORTAL, l, 25, 0.3, 0.5, 0.3, 0.4);
-                        victim.getWorld().playSound(l, Sound.ENTITY_PHANTOM_BITE, 0.8f, 0.7f);
-                    }
-                    break;
-                case FIRE_WATER:
-                    if (roll(settings.procChance(el, "steam-chance"))) steamBurst(attacker, victim);
-                    break;
-                case BAO_CAT:
-                    if (roll(settings.procChance(el, "sand-chance"))) sandstorm(attacker, victim);
-                    break;
-                case HAN_LOI:
-                    if (roll(settings.procChance(el, "bolt-chance"))) iceBolt(attacker, victim);
-                    break;
-                case LOI_VIEM:
-                    if (roll(settings.procChance(el, "strike-chance"))) thunderFlame(attacker, victim);
-                    break;
-                case THANH_LONG:
-                case HAC_LONG:
-                    if (roll(settings.procChance(el, "soul-chance"))) dragonSoul(attacker, victim, el);
-                    break;
-                case BANG_THUY:
-                    if (roll(settings.procChance(el, "freeze-chance"))) freezeHit(attacker, victim);
-                    break;
-                case DUNG_NHAM:
-                    if (roll(settings.procChance(el, "magma-chance"))) {
-                        burst(attacker, victim, settings.n(el, "magma-radius"), settings.n(el, "magma-damage"),
-                                settings.n(el, "magma-ignite-seconds"), Particle.LAVA,
-                                Sound.ENTITY_BLAZE_SHOOT, 0.8f, 0.6f);
-                    }
-                    break;
-                case VIEM_LONG:
-                    if (roll(settings.procChance(el, "inferno-chance"))) {
-                        burst(attacker, victim, settings.n(el, "inferno-radius"), settings.n(el, "inferno-damage"),
-                                settings.n(el, "inferno-ignite-seconds"), Particle.DRAGON_BREATH,
-                                Sound.ENTITY_ENDER_DRAGON_GROWL, 0.6f, 1.4f);
-                    }
-                    break;
-                case BAO_TO:
-                    if (roll(settings.procChance(el, "storm-chance"))) storm(attacker, victim);
-                    break;
-                case BAO_TUYET:
-                    if (roll(settings.procChance(el, "blizzard-chance"))) blizzard(attacker, victim);
-                    break;
-                default:
-                    break;
-            }
-        }
+        for (Element el : eq) applyPassive(attacker, victim, el, e, 0.0);
 
         // 3) Buff sát thương tạm thời (vd Hắc Long Hộ Thể)
         double mult = outgoing(attacker);
@@ -286,7 +312,7 @@ public class CombatListener implements Listener {
                 final LivingEntity le = (LivingEntity) ent;
                 skills.runBusy(() -> {
                     le.setNoDamageTicks(0);
-                    le.damage(dmg * settings.pvp(le) * manager.counterMultiplier(attacker, le), attacker);
+                    hit(le, attacker, dmg * settings.pvp(le) * manager.counterMultiplier(attacker, le));
                 });
             }
         });
@@ -314,7 +340,7 @@ public class CombatListener implements Listener {
                 final LivingEntity le = (LivingEntity) ent;
                 skills.runBusy(() -> {
                     le.setNoDamageTicks(0);
-                    le.damage(dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le), attacker);
+                    hit(le, attacker, dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le));
                 });
                 if (igniteSeconds > 0) le.setFireTicks(Math.max(le.getFireTicks(), (int) (igniteSeconds * 20)));
             }
@@ -338,9 +364,9 @@ public class CombatListener implements Listener {
                 final LivingEntity le = (LivingEntity) ent;
                 skills.runBusy(() -> {
                     le.setNoDamageTicks(0);
-                    le.damage(dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le), attacker);
+                    hit(le, attacker, dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le));
                 });
-                le.setVelocity(le.getVelocity().add(new Vector(0, 0.6, 0)));
+                if (!marks.has(le, "orb_noknock")) le.setVelocity(le.getVelocity().add(new Vector(0, 0.6, 0)));
             }
         });
     }
@@ -363,7 +389,7 @@ public class CombatListener implements Listener {
                 final LivingEntity le = (LivingEntity) ent;
                 skills.runBusy(() -> {
                     le.setNoDamageTicks(0);
-                    le.damage(dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le), attacker);
+                    hit(le, attacker, dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le));
                 });
                 Fx.addEffect(le, (int) (secs * 20), amp, true, "SLOW", "SLOWNESS");
             }
@@ -414,7 +440,7 @@ public class CombatListener implements Listener {
                 final double d = dmg * (burning ? 1.0 + burnBonus : 1.0) * mult;
                 skills.runBusy(() -> {
                     le.setNoDamageTicks(0);
-                    le.damage(d * settings.pvp(le) * manager.counterMultiplier(attacker, le), attacker);
+                    hit(le, attacker, d * settings.pvp(le) * manager.counterMultiplier(attacker, le));
                 });
                 slow(le, slowSeconds, 15);               // Giảm Tốc I
                 if (wet && roll(stunChance)) {
@@ -450,10 +476,10 @@ public class CombatListener implements Listener {
                 final LivingEntity le = (LivingEntity) ent;
                 skills.runBusy(() -> {
                     le.setNoDamageTicks(0);
-                    le.damage(dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le), attacker);
+                    hit(le, attacker, dmg * mult * settings.pvp(le) * manager.counterMultiplier(attacker, le));
                 });
                 slow(le, slowSecs, slowPct);
-                if (roll(knockChance)) le.setVelocity(le.getVelocity().add(new Vector(0, 0.45, 0)));
+                if (roll(knockChance) && !marks.has(le, "orb_noknock")) le.setVelocity(le.getVelocity().add(new Vector(0, 0.45, 0)));
                 hits++;
             }
             if (needed > 0 && hits >= needed && attacker.isOnline()) {
@@ -565,7 +591,7 @@ public class CombatListener implements Listener {
                     || !skills.validTarget(attacker, victim)) return;
             skills.runBusy(() -> {
                 victim.setNoDamageTicks(0);
-                victim.damage(dmg * outgoing(attacker) * settings.pvp(victim) * manager.counterMultiplier(attacker, victim), attacker);
+                hit(victim, attacker, dmg * outgoing(attacker) * settings.pvp(victim) * manager.counterMultiplier(attacker, victim));
             });
             marks.set(victim, dark ? Marks.DARK : Marks.HOLY, markSecs);
         });

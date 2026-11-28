@@ -47,6 +47,12 @@ public class OrbBattle implements Listener {
     private final Marks marks;
     /** Chủ nhân -> (kẻ địch -> thời điểm hết hạn "đang giao chiến"). */
     private final Map<UUID, Map<UUID, Long>> engaged = new HashMap<>();
+    private final java.util.Random rnd = new java.util.Random();
+    private CombatListener combat;
+
+    public void setCombat(CombatListener combat) {
+        this.combat = combat;
+    }
 
     public OrbBattle(NguyenToPlugin plugin, ElementManager manager, Settings settings, SkillManager skills, Marks marks) {
         this.plugin = plugin;
@@ -156,10 +162,13 @@ public class OrbBattle implements Listener {
             return;
         }
         boolean awake = marks.has(p.getUniqueId(), Marks.AWAKEN);
-        double interval = Math.max(0.3, cfg("attack-interval-seconds", 3.0));
+        // mỗi khối chỉ lao ra một lần sau khoảng chờ ngẫu nhiên giữa min và max giây (không đánh liên tục)
+        double min = Math.max(0.5, cfg("attack-interval-min-seconds", 5.0));
+        double max = Math.max(min, cfg("attack-interval-max-seconds", 10.0));
+        double interval = min + rnd.nextDouble() * (max - min);
         if (awake) interval *= Math.max(0.1, awk("attack-interval-multiplier", 0.5));
         ElementManager.Orbit o = orbits.get(first);
-        o.nextAttack = tick + (long) (interval * 20) + first * 7L;
+        o.nextAttack = tick + (long) (interval * 20);
         launch(p, o, first, orbits.size(), target);
     }
 
@@ -173,9 +182,11 @@ public class OrbBattle implements Listener {
         final Element el = o.element;
         o.busyUntil = Long.MAX_VALUE;
         d.setTeleportDuration(1);
-        final int out = 6;
+        // tốc độ lao: mặc định chậm đi một nửa (orb.flight-speed-multiplier = 0.5 -> gấp đôi số tick bay)
+        final double speed = Math.max(0.1, Math.min(3.0, cfg("flight-speed-multiplier", 0.5)));
+        final int out = Math.max(2, (int) Math.round(6 / speed));
         final int hold = 2;
-        final int back = 7;
+        final int back = Math.max(2, (int) Math.round(7 / speed));
 
         new BukkitRunnable() {
             int t = 0;
@@ -225,76 +236,41 @@ public class OrbBattle implements Listener {
         Vfx.dustAt(w, pos.getX(), pos.getY(), pos.getZ(), Vfx.colorOf(el), 1.4f);
     }
 
+    /** Sát thương của khối: ngẫu nhiên trong [orb-damage-min, orb-damage-max] của nguyên tố (config elements.<id>). */
+    private double damageFor(Element el) {
+        double min = settings.n(el, "orb-damage-min");
+        double max = settings.n(el, "orb-damage-max");
+        if (max <= 0) max = Math.max(min, settings.n(el, "orb-damage")); // tương thích bản cũ
+        if (min <= 0) min = max;
+        if (max <= 0) return cfg("damage", 10.0);
+        if (max < min) {
+            double tmp = min;
+            min = max;
+            max = tmp;
+        }
+        return min + rnd.nextDouble() * (max - min);
+    }
+
     private void impact(Player p, LivingEntity t, Element el, Location at) {
         World w = at.getWorld();
         if (t.isValid() && !t.isDead() && skills.validTarget(p, t)) {
-            double base = settings.n(el, "orb-damage");
-            if (base <= 0) base = cfg("damage", 4.0);
+            final double base = damageFor(el);
             final double dmg = base * manager.outgoingMultiplier(p) * settings.pvp(t) * manager.counterMultiplier(p, t);
+            final boolean noKnock = settings.cfg().getBoolean("orb.no-knockback", true);
+            final Vector keep = t.getVelocity().clone();
+            if (noKnock) marks.set(t, "orb_noknock", 1.2); // nội tại kèm theo cũng không đánh văng
             skills.runBusy(() -> {
                 t.setNoDamageTicks(0);
                 t.damage(dmg, p);
             });
-            effects(p, t, el, dmg);
+            if (noKnock) t.setVelocity(keep); // chỉ mất máu, không bị đánh văng
+            // kèm nội tại của chính nguyên tố này (cùng xác suất như khi người chơi tự đánh)
+            if (combat != null) combat.orbPassive(p, t, el, dmg);
         }
         w.playSound(at, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.9f, 1.4f);
         if (Vfx.on()) {
             w.spawnParticle(el.getParticle(), at, Vfx.pts(25, 10), 0.3, 0.3, 0.3, 0.08);
             Vfx.dustRing(w, at, 1.0, 0.0, 14, 0, Vfx.colorOf(el), 1.4f);
-        }
-    }
-
-    private void heal(Player p, double amount) {
-        if (amount <= 0 || p.isDead()) return;
-        p.setHealth(Math.min(manager.maxHealth(p), p.getHealth() + amount));
-    }
-
-    private void knock(Player p, LivingEntity t, double power) {
-        Vector v = t.getLocation().toVector().subtract(p.getLocation().toVector());
-        v.setY(0);
-        if (v.lengthSquared() < 0.001) return;
-        v.normalize().multiply(power);
-        v.setY(0.25);
-        t.setVelocity(t.getVelocity().add(v));
-    }
-
-    /** Hiệu ứng phụ theo nguyên tố (hợp thể dùng hiệu ứng của cả hai nguyên tố gốc). */
-    private void effects(Player p, LivingEntity t, Element el, double dmg) {
-        if (el.isFusion()) {
-            for (Element part : el.getParts()) effects(p, t, part, dmg);
-            return;
-        }
-        switch (el) {
-            case LUA:
-                t.setFireTicks(Math.max(t.getFireTicks(), 60));
-                break;
-            case BANG:
-                Fx.addEffect(t, 40, 1, true, "SLOW", "SLOWNESS");
-                break;
-            case NUOC:
-                heal(p, 1.5);
-                break;
-            case SET:
-                t.getWorld().strikeLightningEffect(t.getLocation());
-                break;
-            case GIO:
-                knock(p, t, 0.7);
-                break;
-            case DAT:
-                t.setVelocity(t.getVelocity().add(new Vector(0, 0.4, 0)));
-                break;
-            case BONG_TOI:
-                heal(p, dmg * 0.2);
-                break;
-            case ANH_SANG:
-                heal(p, 2.0);
-                break;
-            case RONG:
-                t.setFireTicks(Math.max(t.getFireTicks(), 60));
-                knock(p, t, 0.4);
-                break;
-            default:
-                break;
         }
     }
 

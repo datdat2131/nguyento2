@@ -30,6 +30,18 @@ public class NguyenToPlugin extends JavaPlugin implements CommandExecutor, TabCo
     @Override
     public void onEnable() {
         settings = new Settings(this);
+        // tự thêm các mục config mới (không xóa gì) khi nâng cấp plugin, nếu bật general.auto-update-config
+        if (getConfig().getBoolean("general.auto-update-config", false)) {
+            ConfigUpdater.Result res = ConfigUpdater.update(this);
+            if (res.error != null) {
+                getLogger().warning("Không tự cập nhật được config: " + res.error);
+            } else if (!res.added.isEmpty()) {
+                reloadConfig();
+                settings.reload();
+                getLogger().info("Đã tự thêm " + res.added.size() + " mục config mới (bản sao lưu: "
+                        + (res.backup == null ? "-" : res.backup.getName()) + ").");
+            }
+        }
         marks = new Marks();
         marks.start(this);
         Vfx.init(this, settings);
@@ -59,6 +71,7 @@ public class NguyenToPlugin extends JavaPlugin implements CommandExecutor, TabCo
         orbBattle = new OrbBattle(this, manager, settings, skills, marks);
         manager.setBattle(orbBattle);
         combat.setBattle(orbBattle);
+        orbBattle.setCombat(combat);
         Bukkit.getPluginManager().registerEvents(orbBattle, this);
         Bukkit.getPluginManager().registerEvents(combat, this);
         Bukkit.getPluginManager().registerEvents(energy, this);
@@ -228,6 +241,32 @@ public class NguyenToPlugin extends JavaPlugin implements CommandExecutor, TabCo
             return true;
         }
 
+        if (sub.equals("updateconfig") || sub.equals("updatecfg") || sub.equals("capnhat")) {
+            if (!sender.hasPermission("nguyento.admin")) {
+                sender.sendMessage("§cBạn không có quyền dùng lệnh này.");
+                return true;
+            }
+            ConfigUpdater.Result res = ConfigUpdater.update(this);
+            if (res.error != null) {
+                sender.sendMessage("§cKhông cập nhật được config: " + res.error);
+                return true;
+            }
+            if (res.added.isEmpty()) {
+                sender.sendMessage("§aConfig của bạn đã đầy đủ, không có mục mới nào cần thêm.");
+                return true;
+            }
+            settings.reload();
+            manager.startTask();
+            items.startTask();
+            manager.reloadStats();
+            sender.sendMessage("§aĐã thêm §f" + res.added.size() + " §amục config mới, giữ nguyên toàn bộ giá trị bạn đã chỉnh.");
+            if (res.backup != null) sender.sendMessage("§7Bản sao lưu config cũ: §f" + res.backup.getName());
+            int shown = Math.min(8, res.added.size());
+            for (int i = 0; i < shown; i++) sender.sendMessage("§8 + " + res.added.get(i));
+            if (res.added.size() > shown) sender.sendMessage("§8 ... và " + (res.added.size() - shown) + " mục nữa.");
+            return true;
+        }
+
         if (sub.equals("reload")) {
             if (!sender.hasPermission("nguyento.admin")) {
                 sender.sendMessage("§cBạn không có quyền dùng lệnh này.");
@@ -325,6 +364,7 @@ public class NguyenToPlugin extends JavaPlugin implements CommandExecutor, TabCo
             sender.sendMessage("§e/nguyento slot <give|remove|status> <người chơi> §7- cấp / thu hồi ô nguyên tố thứ 4");
             sender.sendMessage("§e/nguyento quest reset <người chơi> §7- xóa tiến độ nhiệm vụ ô thứ 4");
             sender.sendMessage("§e/nguyento quest dungeon <người chơi> [rank] §7- ghi nhận 1 cổng dungeon (plugin dungeon gọi)");
+            sender.sendMessage("§e/nguyento updateconfig §7- thêm mục config mới của bản plugin mới (giữ nguyên giá trị cũ, có sao lưu)");
             sender.sendMessage("§e/nguyento reload §7- tải lại config.yml");
         }
         return true;
@@ -348,7 +388,7 @@ public class NguyenToPlugin extends JavaPlugin implements CommandExecutor, TabCo
             out.add("quest");
             out.add("unfuse");
             out.add("awaken");
-            if (sender.hasPermission("nguyento.admin")) out.addAll(Arrays.asList("give", "unlock", "reset", "reload", "slot"));
+            if (sender.hasPermission("nguyento.admin")) out.addAll(Arrays.asList("give", "unlock", "reset", "reload", "slot", "updateconfig"));
         } else if (sender.hasPermission("nguyento.admin")) {
             if (args.length == 2 && args[0].equalsIgnoreCase("slot")) {
                 out.addAll(Arrays.asList("give", "remove", "status"));

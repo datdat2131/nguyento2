@@ -90,7 +90,7 @@ public class QuestManager implements Listener {
     private List<String> rankOrder() {
         List<String> l = settings.cfg().getStringList("extra-slot.quest.dungeon-ranks");
         if (l.isEmpty()) {
-            l = java.util.Arrays.asList("common", "uncommon", "rare", "epic", "legendary", "mythic");
+            l = java.util.Arrays.asList("common", "epic", "legendary", "mythical"); // 4 cấp của AstraXDungeon
         }
         return l;
     }
@@ -105,7 +105,8 @@ public class QuestManager implements Listener {
         }
         if (r.length() >= 3) {
             for (int i = 0; i < order.size(); i++) {
-                if (order.get(i).toLowerCase(Locale.ROOT).startsWith(r)) return i;
+                String o = order.get(i).toLowerCase(Locale.ROOT);
+                if (o.startsWith(r) || r.startsWith(o)) return i; // viết tắt ("leg") hoặc gần giống ("mythic" / "mythical")
             }
         }
         return -1;

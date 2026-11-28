@@ -1,4 +1,4 @@
-# NguyenTo 1.10.0 - Hệ thống nguyên tố cho Minecraft (Paper/Spigot 1.20.4 - 1.21.x)
+# NguyenTo 1.12.0 - Hệ thống nguyên tố cho Minecraft (Paper/Spigot 1.20.4 - 1.21.x)
 
 ## Build
 Cần JDK 17+ và Maven:  `mvn clean package`  ->  `target/NguyenTo.jar` bỏ vào `plugins/`.
@@ -36,8 +36,13 @@ Toàn bộ con số chỉnh trong `config.yml` (mục `elements.<id>`), phí k�
 Xác suất nội tại của từng hợp thể chỉnh ở `steam-chance`, `sand-chance`, `bolt-chance`, `strike-chance`, `soul-chance`... và có hệ số chung `fusion.passive-chance-percent`.
 Kích thước nguyên tố bay quanh người: `elements.<id>.orbit-scale` (Rồng mặc định 0.6); đầu rồng trong chiêu: `skill.head-scale`.
 
+## Cập nhật config khi nâng cấp plugin
+Thay file jar bản mới xong **không cần xóa config**: gõ `/nguyento updateconfig` (hoặc `/nt updateconfig`). Plugin sẽ thêm các mục mới còn thiếu vào `config.yml` (kèm chú thích), **giữ nguyên mọi giá trị bạn đã chỉnh** và tự sao lưu config cũ thành `config.yml.bak-<thời gian>`. Muốn tự động mỗi lần bật server thì đặt `general.auto-update-config: true`.
+
 ## Khối nguyên tố tự chiến đấu + Giác Ngộ
 - Các khối trên vòng bay sau lưng **tự lao ra tấn công** kẻ địch đang giao chiến với bạn rồi bay về vòng, và **tự chặn đòn** thay bạn (vỡ ra, vài giây sau mọc lại). Chỉnh ở mục `orb`.
+  - Mỗi khối chỉ lao ra **5-10 giây một lần** (ngẫu nhiên), bay **chậm đi một nửa**, chỉ **gây sát thương, không đánh văng** mục tiêu, và kèm **nội tại của chính nguyên tố đó**.
+  - Sát thương mỗi khối (config `orb-damage-min/max` trong `elements.<id>`): nguyên tố gốc thường **10**; Bóng Tối, Ánh Sáng, Rồng **20-30**; hợp thể **15**; Thánh Long, Hắc Long, Viêm Long **30-40**.
 - **Giác Ngộ**: giữ **Shift rồi bấm F** (hoặc `/nguyento awaken`): vòng nở to, quay nhanh, khối tấn công nhanh gấp đôi, cộng sát thương / giảm sát thương / tốc độ. Chỉnh ở mục `awaken`.
 
 ## Vòng tương khắc, Cuộn Tách Hợp Thể, thanh năng lượng

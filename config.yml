@@ -11,6 +11,8 @@ general:
   skills-hit-players: true   # chiêu thức có ảnh hưởng người chơi khác không
   skills-hit-mobs: true      # chiêu thức có ảnh hưởng quái/động vật không
   show-skill-hud: true       # hiện trạng thái hồi chiêu trên thanh action bar
+  auto-update-config: false  # true = mỗi lần bật server / nâng cấp plugin tự thêm các mục config mới (giữ nguyên giá trị cũ, có sao lưu)
+                             # false = tự bạn gõ /nguyento updateconfig khi cần
   keep-equipped-on-rejoin: true   # true = thoát game / tắt server rồi vào lại vẫn giữ nguyên nguyên tố đã trang bị
                                   # false = mỗi lần vào lại phải trang bị lại từ đầu
   pvp-passive-damage-percent: 100 # % sát thương nội tại + chiêu thức khi mục tiêu là NGƯỜI CHƠI (100 = như đánh quái,
@@ -31,15 +33,13 @@ extra-slot:
     kill-mobs: 5000              # tiêu diệt 5000 quái thù địch
     dungeon-gates: 10            # hoàn thành 10 cổng dungeon từ rank dungeon-min-rank trở lên
     dungeon-min-rank: legendary
-    dungeon-ranks:               # thứ tự rank từ thấp đến cao (đổi theo plugin dungeon của bạn)
+    dungeon-ranks:               # thứ tự rank từ thấp đến cao (khớp 4 cấp của AstraXDungeon)
       - common
-      - uncommon
-      - rare
       - epic
       - legendary
-      - mythic
+      - mythical
     online-hours: 48             # online đủ 48 giờ (tính theo thống kê thời gian chơi của server)
-    # Cổng dungeon: plugin dungeon cần chạy lệnh console khi người chơi thắng cổng, ví dụ:
+    # Cổng dungeon: AstraXDungeon (bản có hooks.completion) tự chạy lệnh này khi người chơi hoàn thành. Plugin dungeon khác cần chạy lệnh console, ví dụ:
     #   nguyento quest dungeon %player% legendary
     # (rank thấp hơn dungeon-min-rank sẽ không được tính; bỏ rank thì luôn được tính)
 
@@ -95,18 +95,22 @@ sets:
 #  KHỐI NGUYÊN TỐ TỰ CHIẾN ĐẤU (các khối trên vòng bay sau lưng)
 #  - Tự tấn công: lao ra đánh kẻ địch đang giao chiến với bạn (hoặc quái đang nhắm vào bạn) rồi bay về vòng.
 #  - Hộ vệ: lao ra chặn một đòn đánh vào bạn (giảm sát thương), vỡ ra rồi mọc lại sau vài giây.
-#  Mỗi nguyên tố có thể có sát thương riêng bằng dòng orb-damage trong mục elements.<id> (không đặt thì dùng damage bên dưới).
+#  Sát thương mỗi khối chỉnh bằng orb-damage-min / orb-damage-max trong mục elements.<id>.
 # ----------------------------------------------------------------------
 orb:
   attack: true                   # tự tấn công
   guard: true                    # hộ vệ
-  damage: 4                      # sát thương mỗi lần khối lao trúng (đã nhân buff / tương khắc / giảm PvP)
-  attack-interval-seconds: 3     # mỗi khối lao ra đánh một lần sau bấy nhiêu giây
+  damage: 10                     # sát thương dự phòng nếu nguyên tố không có orb-damage-min / orb-damage-max
+  attack-interval-min-seconds: 5 # mỗi khối chỉ lao ra đánh một lần sau khoảng chờ NGẪU NHIÊN giữa min và max giây
+  attack-interval-max-seconds: 10
+  flight-speed-multiplier: 0.5   # tốc độ bay của khối khi lao đi tấn công (0.5 = chậm đi một nửa, 1.0 = như cũ)
+  no-knockback: true             # true = khối chỉ gây sát thương, KHÔNG đánh văng mục tiêu
   range: 10                      # tầm tìm mục tiêu (tối đa 11 block)
   combat-seconds: 8              # kẻ địch bạn vừa đánh / vừa đánh bạn được coi là đang giao chiến bấy nhiêu giây
   guard-reduction-percent: 35    # % sát thương bị khối chặn mất
   guard-interval-seconds: 1.5    # tối thiểu giữa hai lần chặn
   respawn-seconds: 6             # khối vỡ sau khi chặn, bấy nhiêu giây sau mọc lại
+  # Mỗi lần lao trúng, khối còn kèm NỘI TẠI của chính nguyên tố đó (cùng xác suất như khi bạn tự đánh).
 
 # ----------------------------------------------------------------------
 #  GIÁC NGỘ - giữ Shift rồi bấm phím F (đổi tay) hoặc /nguyento awaken
@@ -231,6 +235,8 @@ elements:
   # Buff: kháng lửa (cố định), +damage, +máu | Nội tại: gây cháy
   lua:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 10              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 10              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 1
     max-health: 2
     ignite-chance: 20        # % gây cháy khi tấn công
@@ -240,6 +246,8 @@ elements:
   # (Bạn ghi "+0,5 speed" -> mình hiểu là +5% tốc độ. Sửa lại nếu muốn.)
   bang:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 10              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 10              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     speed-percent: 5
     max-health: 2
     slow-chance: 15          # % làm chậm mục tiêu khi tấn công
@@ -249,6 +257,8 @@ elements:
   # ---------------- NƯỚC ----------------
   nuoc:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 10              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 10              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     heal-bonus-percent: 20   # +% lượng máu hồi nhận được
     max-health: 3
     heal-on-hit-chance: 10   # % hồi máu khi tấn công
@@ -257,12 +267,16 @@ elements:
   # ---------------- ĐẤT ----------------
   dat:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 10              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 10              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     armor-percent: 20        # +% giáp (nhân với tổng giáp đang có)
     max-health: 4
 
   # ---------------- GIÓ ----------------
   gio:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 10              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 10              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     speed-percent: 15
     attack-speed-percent: 10
     dodge-chance: 10         # % né đòn
@@ -270,6 +284,8 @@ elements:
   # ---------------- SÉT ----------------
   set:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 10              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 10              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 2
     attack-speed-percent: 5
     lightning-chance: 10     # % phóng điện khi tấn công
@@ -279,6 +295,8 @@ elements:
   # ---------------- BÓNG TỐI (HUYỀN THOẠI) ----------------
   bong_toi:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 20              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 30              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 3
     lifesteal-percent: 10    # % sát thương gây ra hồi lại thành máu
     dark-chance: 15          # % đòn đánh có thêm sát thương bóng tối
@@ -301,6 +319,8 @@ elements:
   #  Muốn tăng sát thương nhận thì điền số âm, ví dụ -15.)
   anh_sang:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 20              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 30              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 2
     damage-reduction-percent: 15
     # Nội tại ẩn: lá chắn máu vàng khi máu thấp
@@ -325,6 +345,8 @@ elements:
     max-health: 4
     armor-percent: 10
     orbit-scale: 0.6               # kích thước đầu rồng bay quanh người (1.0 = to như gốc). Mọi nguyên tố đều có thể thêm dòng này
+    orb-damage-min: 20              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 30              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     # Chiêu Hơi Thở Rồng: trang bị ở ô nào cũng được, nhận vật phẩm kỹ năng và chuột phải để dùng
     skill:
       cooldown: 90
@@ -341,6 +363,8 @@ elements:
   # ---------------- FIRE WATER = LỬA + NƯỚC ----------------
   fire_water:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 2
     max-health: 4
     attack-speed-percent: 5
@@ -361,6 +385,8 @@ elements:
   # ---------------- BÃO CÁT = ĐẤT + GIÓ ----------------
   bao_cat:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     armor-percent: 30
     max-health: 6
     attack-speed-percent: 10
@@ -383,6 +409,8 @@ elements:
   # ---------------- HÀN LÔI = SÉT + BĂNG ----------------
   han_loi:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 3
     max-health: 4
     attack-speed-percent: 5
@@ -404,6 +432,8 @@ elements:
   # ---------------- LÔI VIÊM = LỬA + SÉT ----------------
   loi_viem:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 4
     max-health: 4
     speed-percent: 10
@@ -421,6 +451,8 @@ elements:
   # ---------------- BĂNG THỦY = NƯỚC + BĂNG ----------------
   bang_thuy:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 2
     max-health: 5
     speed-percent: 8
@@ -432,6 +464,8 @@ elements:
   # ---------------- THÁNH LONG = ÁNH SÁNG + RỒNG ----------------
   thanh_long:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 30              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 40              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 4
     max-health: 6
     armor-percent: 20
@@ -451,6 +485,8 @@ elements:
   # ---------------- HẮC LONG = BÓNG TỐI + RỒNG ----------------
   hac_long:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 30              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 40              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 4
     max-health: 6
     lifesteal-percent: 20          # hút máu 20% sát thương gây ra
@@ -470,6 +506,8 @@ elements:
   # ---------------- DUNG NHAM = LỬA + ĐẤT ----------------
   dung_nham:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 3
     max-health: 5
     armor-percent: 15
@@ -481,6 +519,8 @@ elements:
   # ---------------- BÃO TỐ = GIÓ + SÉT ----------------
   bao_to:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 3
     max-health: 4
     speed-percent: 8
@@ -492,6 +532,8 @@ elements:
   # ---------------- BÃO TUYẾT = GIÓ + BĂNG ----------------
   bao_tuyet:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 15              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 15              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 3
     max-health: 4
     speed-percent: 8
@@ -504,6 +546,8 @@ elements:
   # ---------------- VIÊM LONG = LỬA + RỒNG ----------------
   viem_long:
     orbit-scale: 1.0               # kích thước nguyên tố bay quanh người (1.0 = mặc định, nhỏ hơn = bé lại)
+    orb-damage-min: 30              # sát thương tối thiểu khi khối nguyên tố này lao ra tấn công
+    orb-damage-max: 40              # tối đa (mỗi lần lao ra random trong khoảng min-max)
     damage: 4
     max-health: 5
     inferno-chance: 12
